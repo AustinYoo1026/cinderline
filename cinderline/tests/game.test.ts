@@ -1,7 +1,7 @@
 import RAPIER from "@dimforge/rapier3d-compat";
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MATCH } from "../shared/src/config.js";
+import { MATCH, weapon } from "../shared/src/config.js";
 import { Btn, Mover, newBody } from "../shared/src/move.js";
 import { decodeInputs, decodeSnapshot, encodeInputs, encodeSnapshot, type Command } from "../shared/src/protocol.js";
 import { buildLevel } from "../shared/src/world.js";
@@ -10,7 +10,7 @@ import { Game } from "../server/src/game.js";
 const cmd = (seq: number, o: Partial<Command> = {}): Command => ({ seq, buttons: 0, yaw: 0, pitch: 0, slot: 1, view: 1e9, ...o });
 async function duel(rate = 64) {
   await RAPIER.init(); const g = new Game(RAPIER, rate); g.join("a", "A", 0); g.join("b", "B", 1);
-  g.match.pickAgent("a", "hush"); g.match.pickAgent("b", "fenn"); assert.ok(g.match.start()); g.tick(); return g;
+  g.match.pickAgent("a", "cairn"); g.match.pickAgent("b", "kestrel"); assert.ok(g.match.start()); g.tick(); return g;
 }
 const live = (g: Game) => { g.match.clock = 0; g.tick(); assert.equal(g.match.phase, "live"); };
 const put = (g: Game, id: string, e: number, n: number) => { const a = g.actors.get(id)!; a.body = { ...newBody(e, 0.03, -n), ground: true }; a.past = []; };
@@ -18,14 +18,14 @@ const put = (g: Game, id: string, e: number, n: number) => { const a = g.actors.
 test("packets survive the trip and bad ones are refused", async () => {
   const list = [cmd(5, { buttons: 1023, yaw: 1.5, pitch: -0.5, view: 12.25 }), cmd(6)]; assert.deepEqual(decodeInputs(encodeInputs(list)), list);
   assert.equal(decodeInputs(new Uint8Array([3, 1, 2])), null); assert.equal(decodeInputs(encodeInputs([cmd(1, { yaw: NaN })])), null); assert.equal(decodeInputs(encodeInputs([cmd(1, { slot: 9 })])), null); assert.equal(decodeInputs(new Uint8Array()), null);
-  const g = await duel(), s = g.snapshotFor("a"), r = decodeSnapshot(encodeSnapshot(s)); assert.equal(r.others.length, 1); assert.equal(r.own.body.x, s.own.body.x); assert.equal(r.own.gun.mag, 13); assert.equal(r.others[0].weapon, "pip"); assert.equal(r.others[0].alive, true);
+  const g = await duel(); Object.assign(g.actors.get("b")!.body, { x: g.actors.get("a")!.body.x + 3, z: g.actors.get("a")!.body.z }); const s = g.snapshotFor("a"), r = decodeSnapshot(encodeSnapshot(s)); assert.equal(r.others.length, 1); assert.equal(r.own.body.x, s.own.body.x); assert.equal(r.own.gun.mag, 12); assert.equal(r.others[0].weapon, "pip"); assert.equal(r.others[0].alive, true);
 });
 test("client prediction from a snapshot lands where the server does", async () => {
   const g = await duel(); live(g); put(g, "a", 50, 40);
   const mine = new Mover(buildLevel(RAPIER)), inputs = Array.from({ length: 200 }, (_, i) => cmd(i + 1, { buttons: i % 50 < 30 ? Btn.forward | Btn.right : Btn.left | Btn.jump, yaw: i / 40 }));
   for (const c of inputs.slice(0, 100)) { g.receive("a", [c]); g.tick(); }
   const s = decodeSnapshot(encodeSnapshot(g.snapshotFor("a"))); assert.equal(s.ack, 100);
-  for (const c of inputs.slice(100)) { mine.step(s.own.body, c, 1 / 64, 1); g.receive("a", [c]); g.tick(); }
+  for (const c of inputs.slice(100)) { mine.step(s.own.body, c, 1 / 64, weapon("pip").speed); g.receive("a", [c]); g.tick(); }
   const b = g.actors.get("a")!.body; assert.ok(Math.hypot(b.x - s.own.body.x, b.y - s.own.body.y, b.z - s.own.body.z) < 0.01, "prediction drifted");
 });
 test("a shot lands on where the shooter saw the target, up to the rewind limit", async () => {
@@ -49,7 +49,7 @@ test("carry, drop, pick up, plant and defuse in the world", async () => {
   hold("a", Btn.use | Btn.right, MATCH.plantTime + 0.1); assert.equal(g.match.phase, "planted"); assert.equal(g.match.site, "A"); assert.ok(Math.abs(g.actors.get("a")!.body.x - x) < 0.6, "planting holds you still"); assert.ok(g.charge?.planted);
   hold("b", Btn.use, 0.5); assert.equal(g.match.action, null, "too far to defuse"); put(g, "b", 90.5, 71); hold("b", Btn.use, MATCH.defuseTime + 0.1); assert.deepEqual(g.match.score, [0, 1]);
 });
-test("no damage in the buy phase", async () => { const g = await duel(); put(g, "a", 62, 56); put(g, "b", 62, 60); g.actors.get("a")!.guns[1]!.equipping = 0; g.receive("a", [cmd(1, { buttons: Btn.fire })]); g.tick(); assert.equal(g.shots.length, 0); assert.equal(g.actors.get("a")!.guns[1]!.mag, 13); });
+test("no damage in the buy phase", async () => { const g = await duel(); put(g, "a", 62, 56); put(g, "b", 62, 60); g.actors.get("a")!.guns[1]!.equipping = 0; g.receive("a", [cmd(1, { buttons: Btn.fire })]); g.tick(); assert.equal(g.shots.length, 0); assert.equal(g.actors.get("a")!.guns[1]!.mag, 12); });
 test("a pile of late inputs does not leave lasting delay", async () => {
   const g = await duel(); live(g); let s = 1;
   for (let i = 0; i < 64; i++) { g.receive("a", [cmd(s++)]); g.tick(); }

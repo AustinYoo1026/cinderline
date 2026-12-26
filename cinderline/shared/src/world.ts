@@ -10,7 +10,7 @@ export const BOTTOM = -3;
 export const ROOF_TOP = 8;
 
 /** Collision groups: high half is membership, low half is what it meets. */
-export const SOLID = 0x0001, BARRIER = 0x0002, PLAYER = 0x0004;
+export const SOLID = 0x0001, BARRIER = 0x0002, PLAYER = 0x0004, /** Stops bullets and nothing else. */ GLASS = 0x0008;
 const groups = (member: number, meets: number) => (member << 16) | meets;
 
 export interface Level {
@@ -19,10 +19,10 @@ export interface Level {
   setBarriers(closed: boolean): void;
 }
 
-/** A wall raised by an ability. Solid ones stop bullets; the others only stop bodies. Both sides call this. */
-export function addWall(level: Level, w: { x: number; y: number; z: number; yaw: number; len: number; h: number; solid?: boolean }) {
-  const c = level.world.createCollider(level.R.ColliderDesc.cuboid(w.len / 2, w.h / 2, 0.18).setTranslation(w.x, w.y + w.h / 2, w.z).setRotation({ x: 0, y: Math.sin(w.yaw / 2), z: 0, w: Math.cos(w.yaw / 2) }).setCollisionGroups(groups(w.solid ? SOLID : BARRIER, 0xffff)));
-  level.world.step(); return c;
+/** A wall somebody put up, as the server and every client need it. Returns what takes it down. mode 0 stops everything, 1 people, 2 bullets. */
+export function raiseWall({ R, world, names }: Level, mode: number, w: { x: number; y: number; z: number; yaw: number; len: number; h: number }): () => void {
+  const c = world.createCollider(R.ColliderDesc.cuboid(w.len / 2, w.h / 2, 0.15).setTranslation(w.x, w.y + w.h / 2, w.z).setRotation({ x: 0, y: Math.sin(w.yaw / 2), z: 0, w: Math.cos(w.yaw / 2) }).setCollisionGroups(groups([SOLID, BARRIER, GLASS][mode] ?? SOLID, 0xffff)));
+  const { handle } = c; names.set(handle, ["Raised", "Net", "Glass"][mode] + handle); world.step(); return () => { names.delete(handle); world.removeCollider(c, false); world.step(); };
 }
 export const toWorld = (e: number, n: number, up = 0) => ({ x: e, y: up, z: -n });
 

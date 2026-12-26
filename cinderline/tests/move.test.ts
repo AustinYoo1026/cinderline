@@ -42,3 +42,31 @@ test("the same inputs give the same path", async () => {
   const run = async () => { const l = await level(); l.setBarriers(false); const m = new Mover(l), b = at(50, 40); for (let i = 0; i < 400; i++) m.step(b, press(i, i % 90 < 60 ? Btn.forward | Btn.right : Btn.jump | Btn.left, i / 70), DT); return b; };
   assert.deepEqual(await run(), await run());
 });
+
+/** Nothing but flat ground. */
+async function field() { const { default: R } = await import("@dimforge/rapier3d-compat"), world = new R.World({ x: 0, y: 0, z: 0 }); world.createCollider(R.ColliderDesc.cuboid(3000, 1, 3000).setTranslation(0, -1, 0)); world.step(); return { R, world, names: new Map(), setBarriers() {} } as never; }
+
+test("air strafing bends a jump without losing speed", async () => {
+  await level(); const l = await field();
+  const turn = (keys: number, rate: number) => { const m = new Mover(l), b = { ...at(0, 0), x: 0, y: 0.03, z: 0 }; for (let i = 0; i < 40; i++) m.step(b, press(i, Btn.forward), DT); let yaw = 0; m.step(b, press(41, Btn.forward | Btn.jump), DT); while (!b.ground) { yaw += rate * DT; m.step(b, press(42, keys, yaw), DT); } m.dispose(); return { way: Math.atan2(-b.vx, -b.vz), speed: speedOf(b) }; };
+  const left = turn(Btn.left, 1.6), still = turn(0, 1.6);
+  assert.ok(Math.abs(still.way) < 0.02, "turning the view alone changes nothing"); assert.ok(left.way > 0.7, `turned ${left.way}`); assert.ok(left.speed > MOVE.run * 0.98 && left.speed <= MOVE.run * MOVE.airMost + 1e-6, `speed ${left.speed}`);
+  assert.ok(turn(Btn.right, -1.6).way < -0.7, "both ways"); assert.ok(turn(Btn.back, 0).speed < MOVE.run * 0.7, "the opposite key brakes");
+});
+
+test("no pattern of hops, keys and turning goes past the speed limit", async () => {
+  await level(); const open = await field();
+  const m = new Mover(open), limit = MOVE.run * MOVE.airMost + 1e-6; let best = 0;
+  for (const rate of [0.5, 1, 1.6, 2.2, 3, 5]) for (const style of ["weave", "circle", "diagonal"]) {
+    const b = { ...at(0, 0), x: 0, y: 0.03, z: 0 }; let yaw = 0, side = 1, hops = 0;
+    // 60 seconds of perfectly timed hops.
+    for (let i = 0; i < 64 * 60; i++) {
+      const ready = b.ground && !b.jumpHeld; if (ready) { hops++; if (style === "weave") side = -side; } yaw += side * rate * DT;
+      m.step(b, press(i, (side > 0 ? Btn.left : Btn.right) | (style === "diagonal" ? Btn.forward : 0) | (ready ? Btn.jump : 0), yaw), DT); best = Math.max(best, speedOf(b)); assert.ok(speedOf(b) <= limit, `${style} ${rate}: ${speedOf(b)}`);
+    }
+    assert.ok(hops > 50, `hops ${hops}`);
+  }
+  assert.ok(best > MOVE.run * 1.05, `strafing gains a little: ${best}`);
+  // Speed from a dash is not kept by hopping either.
+  const b = { ...at(0, 0), x: 0, y: 0.03, z: 0 }; for (let i = 0; i < 20; i++) m.step(b, press(i), DT); b.vx = 20; m.step(b, press(21, Btn.jump), DT); assert.ok(speedOf(b) <= limit);
+});

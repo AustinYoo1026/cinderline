@@ -16,7 +16,7 @@ function winRound(m: Match, team: Team) { live(m); assert.equal(m.phase, "live")
 
 test("buying takes credits, respects limits and closes with the buy phase", () => {
   const m = game(), p = m.players.get("a0")!;
-  assert.ok(m.buy("a0", "murmur")); assert.equal(p.credits, 300); assert.ok(!m.buy("a0", "tern")); assert.ok(!m.buy("a0", "nonsense")); assert.ok(!m.buy("a0", "pick"));
+  assert.ok(m.buy("a0", "murmur")); assert.equal(p.credits, 350); assert.ok(!m.buy("a0", "tern")); assert.ok(!m.buy("a0", "nonsense")); assert.ok(!m.buy("a0", "pick"));
   assert.ok(m.buy("a0", "C")); assert.equal(p.charges.C, 1); assert.ok(!m.buy("a0", "C"));
   live(m); p.credits = 5000; assert.ok(!m.buy("a0", "tern"));
 });
@@ -65,5 +65,15 @@ test("one person alone can play, and leaving mid-round settles it", () => {
 test("teams hold five, and agents are unique within a team", () => {
   const m = new Match(); for (let i = 0; i < 10; i++) m.join(`p${i}`, "P"); assert.throws(() => m.join("x", "X"));
   const t = m.players.get("p0")!.team, mate = [...m.players.values()].find((p) => p.team === t && p.id !== "p0")!, foe = [...m.players.values()].find((p) => p.team !== t)!;
-  assert.ok(m.pickAgent("p0", "hush")); assert.ok(!m.pickAgent(mate.id, "hush")); assert.ok(m.pickAgent(foe.id, "hush")); assert.ok(!m.start());
+  assert.ok(m.pickAgent("p0", "cairn")); assert.ok(!m.pickAgent(mate.id, "cairn")); assert.ok(m.pickAgent(foe.id, "cairn")); assert.ok(!m.start());
+});
+test("selection counts down with both sides present, fills in the undecided, and stops if a side empties", () => {
+  const m = new Match(); m.join("a", "A", 0); m.openSelection(); assert.ok(!m.selecting); m.join("b", "B", 1); m.openSelection(); assert.ok(m.selecting && m.clock === 45); assert.ok(!m.lockAgent("a")); m.pickAgent("a", "wick"); assert.ok(m.lockAgent("a")); assert.ok(!m.pickAgent("a", "cairn")); m.tick(44.9); assert.equal(m.phase, "lobby"); m.tick(0.2); assert.equal(m.phase, "buy"); assert.ok(m.players.get("b")!.agent);
+  const n = new Match(); n.join("a", "A", 0); n.join("b", "B", 1); n.openSelection(); n.leave("b"); n.openSelection(); assert.ok(!n.selecting); n.tick(99); assert.equal(n.phase, "lobby");
+});
+test("dev mode: endless credits, switched sides, rounds ended on demand", () => {
+  const m = game(), p = m.players.get("a0")!; assert.ok(!m.devDo("a0", "win"), "off by default"); assert.ok(m.devDo("a0", "on")); m.tick(0.05); assert.ok(m.buy("a0", "tern")); assert.ok(m.buy("a0", "loom")); assert.equal(p.credits, MATCH.maxCredits);
+  assert.ok(m.devDo("a0", "skipBuy")); m.tick(0.05); assert.equal(m.phase, "live"); assert.ok(m.buy("a0", "tern"), "buys mid-round"); assert.equal(m.attackers(), 0); assert.ok(m.devDo("a0", "sides")); assert.equal(m.attackers(), 1); assert.equal(m.phase, "buy"); assert.equal(m.round, 1); assert.ok(m.carrier!.startsWith("b"));
+  assert.ok(m.devDo("a0", "win")); assert.deepEqual(m.score, [1, 0]); assert.ok(!m.devDo("a0", "lose"), "already over"); run(m, MATCH.endTime + 0.1); assert.equal(m.attackers(), 1, "stays switched"); m.devDo("a0", "lose"); assert.deepEqual(m.score, [1, 1]);
+  run(m, MATCH.endTime + 0.1); m.devDo("a0", "off"); live(m); assert.ok(!m.buy("a0", "loom"));
 });
